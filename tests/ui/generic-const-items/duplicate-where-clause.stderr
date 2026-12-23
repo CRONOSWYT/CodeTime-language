@@ -1,0 +1,37 @@
+error: cannot define duplicate `where` clauses on an item
+  --> $DIR/duplicate-where-clause.rs:7:5
+   |
+LL |     where
+   |     ----- previous `where` clause starts here
+LL |         P: Copy
+LL |     where
+   |     ^^^^^
+   |
+help: consider joining the two `where` clauses into one
+   |
+LL -         P: Copy
+LL -     where
+LL +         P: Copy,
+   |
+
+error: where clauses are not allowed before const item bodies
+  --> $DIR/duplicate-where-clause.rs:17:5
+   |
+LL |       const K: ()
+   |             - while parsing this const item
+LL | /     where
+LL | |         P: Eq
+   | |_____________^ unexpected where clause
+LL |       = ()
+   |         -- the item body
+
+error: cannot define duplicate `where` clauses on an item
+  --> $DIR/duplicate-where-clause.rs:26:19
+   |
+LL | const _: () where where;
+   |             ----- ^^^^^
+   |             |
+   |             previous `where` clause starts here
+
+error: aborting due to 3 previous errors
+

@@ -1,0 +1,21 @@
+- // MIR for `f` before Inline
++ // MIR for `f` after Inline
+  
+  fn f() -> () {
+      let mut _0: ();
+      let _1: !;
++     scope 1 (inlined sleep) {
++     }
+  
+      bb0: {
+          StorageLive(_1);
+-         _1 = sleep() -> unwind unreachable;
++         StorageAlloc(_1);
++         goto -> bb1;
++     }
++ 
++     bb1: {
++         goto -> bb1;
+      }
+  }
+  

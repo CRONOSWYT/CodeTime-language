@@ -1,0 +1,218 @@
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:2:15
+   |
+LL | #![crate_type="foo"]
+   |               ^^^^^
+   |
+   = note: `#[deny(unknown_crate_types)]` on by default
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="foo"]
+LL + #![crate_type="lib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:9:15
+   |
+LL | #![crate_type="statoclib"]
+   |               ^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="statoclib"]
+LL + #![crate_type="staticlib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:14:15
+   |
+LL | #![crate_type="procmacro"]
+   |               ^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL | #![crate_type="proc-macro"]
+   |                    +
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:19:15
+   |
+LL | #![crate_type="static-lib"]
+   |               ^^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="static-lib"]
+LL + #![crate_type="staticlib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:24:15
+   |
+LL | #![crate_type="drylib"]
+   |               ^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="drylib"]
+LL + #![crate_type="dylib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:29:15
+   |
+LL | #![crate_type="dlib"]
+   |               ^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="dlib"]
+LL + #![crate_type="lib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:34:15
+   |
+LL | #![crate_type="lob"]
+   |               ^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="lob"]
+LL + #![crate_type="lib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:39:15
+   |
+LL | #![crate_type="bon"]
+   |               ^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="bon"]
+LL + #![crate_type="bin"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:44:15
+   |
+LL | #![crate_type="cdalib"]
+   |               ^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="cdalib"]
+LL + #![crate_type="cdylib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:50:15
+   |
+LL | #![crate_type="binary"]
+   |               ^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="binary"]
+LL + #![crate_type="bin"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:55:15
+   |
+LL | #![crate_type="library"]
+   |               ^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="library"]
+LL + #![crate_type="lib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:60:15
+   |
+LL | #![crate_type="rustlib"]
+   |               ^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="rustlib"]
+LL + #![crate_type="rlib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:65:15
+   |
+LL | #![crate_type="dynamiclib"]
+   |               ^^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="dynamiclib"]
+LL + #![crate_type="dylib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:70:15
+   |
+LL | #![crate_type="dylibrary"]
+   |               ^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="dylibrary"]
+LL + #![crate_type="dylib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:75:15
+   |
+LL | #![crate_type="cdynamiclib"]
+   |               ^^^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="cdynamiclib"]
+LL + #![crate_type="cdylib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:80:15
+   |
+LL | #![crate_type="cdylibrary"]
+   |               ^^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="cdylibrary"]
+LL + #![crate_type="cdylib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:85:15
+   |
+LL | #![crate_type="staticlibrary"]
+   |               ^^^^^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="staticlibrary"]
+LL + #![crate_type="staticlib"]
+   |
+
+error: invalid `crate_type` value
+  --> $DIR/invalid-crate-type.rs:90:15
+   |
+LL | #![crate_type="procedural-macro"]
+   |               ^^^^^^^^^^^^^^^^^^
+   |
+help: there is a similarly named crate type
+   |
+LL - #![crate_type="procedural-macro"]
+LL + #![crate_type="proc-macro"]
+   |
+
+error: aborting due to 18 previous errors
+

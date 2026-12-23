@@ -1,0 +1,162 @@
+- // MIR for `debuginfo` before ReferencePropagation
++ // MIR for `debuginfo` after ReferencePropagation
+  
+  fn debuginfo() -> () {
+      let mut _0: ();
+      let _1: &mut u8;
+      let mut _2: u8;
+      let _5: ();
+      let mut _6: std::option::Option<i32>;
+      let mut _7: isize;
+      let _9: ();
+      let mut _10: &[i32];
+      let _11: &[i32];
+      let mut _12: &[i32; 10];
+      let mut _13: std::ops::RangeFull;
+      let mut _14: usize;
+      let mut _15: usize;
+      let mut _16: usize;
+      let mut _17: bool;
+      let _22: &&mut u8;
+      let _23: &mut u8;
+      let mut _24: debuginfo::T;
+      scope 1 {
+          debug ref_mut_u8 => _1;
+          let _3: &u8;
+          let mut _27: &debuginfo::T;
+          scope 2 {
+              debug field => _3;
+              let _4: &u8;
+              scope 3 {
+-                 debug reborrow => _4;
++                 debug reborrow => _1;
+                  let _8: &i32;
+                  let _21: &&&mut u8;
+                  let mut _26: &std::option::Option<i32>;
+                  scope 4 {
+                      debug variant_field => _8;
+                  }
+                  scope 5 {
+                      debug constant_index => _18;
+                      debug subslice => _19;
+                      debug constant_index_from_end => _20;
+                      let _18: &i32;
+                      let _19: &[i32];
+                      let _20: &i32;
+                      let mut _25: &[i32; 10];
+                  }
+                  scope 6 {
+                      debug multiple_borrow => _21;
+                  }
+              }
+          }
+      }
+  
+      bb0: {
+          StorageLive(_1);
+          StorageLive(_2);
+          _2 = const 5_u8;
+          _1 = &mut _2;
+          StorageLive(_3);
+          _27 = const debuginfo::promoted[2];
+          _3 = &((*_27).0: u8);
+-         StorageLive(_4);
+-         _4 = &(*_1);
+-         StorageLive(_5);
+          StorageLive(_6);
+          _6 = Option::<i32>::Some(const 0_i32);
+          _7 = discriminant(_6);
+          switchInt(move _7) -> [0: bb3, 1: bb2, otherwise: bb1];
+      }
+  
+      bb1: {
+          unreachable;
+      }
+  
+      bb2: {
+          StorageLive(_8);
+          _26 = const debuginfo::promoted[1];
+          _8 = &(((*_26) as Some).0: i32);
+-         _5 = const ();
+          StorageDead(_8);
+          goto -> bb4;
+      }
+  
+      bb3: {
+-         _5 = const ();
+          goto -> bb4;
+      }
+  
+      bb4: {
+          StorageDead(_6);
+-         StorageDead(_5);
+-         StorageLive(_9);
+          StorageLive(_10);
+-         StorageLive(_11);
+          StorageLive(_12);
+          _25 = const debuginfo::promoted[0];
+          _12 = &(*_25);
+          StorageLive(_13);
+          _13 = RangeFull;
+-         _11 = <[i32; 10] as Index<RangeFull>>::index(move _12, move _13) -> [return: bb5, unwind continue];
++         _11 = <[i32; 10] as Index<RangeFull>>::index(copy _12, move _13) -> [return: bb5, unwind continue];
+      }
+  
+      bb5: {
+          StorageDead(_13);
+          StorageDead(_12);
+          _10 = &(*_11);
+          _15 = PtrMetadata(copy _10);
+          _14 = move _15;
+          _16 = const 3_usize;
+          _17 = Ge(move _14, move _16);
+          switchInt(move _17) -> [0: bb7, otherwise: bb6];
+      }
+  
+      bb6: {
+          StorageLive(_18);
+-         _18 = &(*_10)[1 of 3];
++         _18 = &(*_11)[1 of 3];
+          StorageLive(_19);
+-         _19 = &(*_10)[2:-1];
++         _19 = &(*_11)[2:-1];
+          StorageLive(_20);
+-         _20 = &(*_10)[-1 of 3];
+-         _9 = const ();
++         _20 = &(*_11)[-1 of 3];
+          StorageDead(_20);
+          StorageDead(_19);
+          StorageDead(_18);
+          goto -> bb8;
+      }
+  
+      bb7: {
+-         _9 = const ();
+          goto -> bb8;
+      }
+  
+      bb8: {
+-         StorageDead(_11);
+          StorageDead(_10);
+-         StorageDead(_9);
+          StorageLive(_21);
+          StorageLive(_22);
+          StorageLive(_23);
+          StorageLive(_24);
+          _24 = T(const 6_u8);
+          _23 = &mut (_24.0: u8);
+          _22 = &_23;
+          _21 = &_22;
+          _0 = const ();
+          StorageDead(_24);
+          StorageDead(_23);
+          StorageDead(_22);
+          StorageDead(_21);
+-         StorageDead(_4);
+          StorageDead(_3);
+          StorageDead(_2);
+          StorageDead(_1);
+          return;
+      }
+  }
+  

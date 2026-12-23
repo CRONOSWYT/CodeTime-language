@@ -1,0 +1,47 @@
+- // MIR for `fn0` before GVN
++ // MIR for `fn0` after GVN
+  
+  fn fn0() -> bool {
+      let mut _0: bool;
+      let mut _1: (i32, bool);
+      let _3: ();
+      let mut _5: bool;
+      scope 1 {
+          debug pair => _1;
+          let _2: *mut bool;
+          scope 2 {
+              debug ptr => _2;
+              let _4: bool;
+              scope 3 {
+                  debug ret => _4;
+              }
+          }
+      }
+  
+      bb0: {
+          StorageLive(_1);
+-         _1 = (const 1_i32, const false);
++         _1 = const (1_i32, false);
+          StorageLive(_2);
+          _2 = &raw mut (_1.1: bool);
+-         _1 = (const 1_i32, const false);
++         _1 = const (1_i32, false);
+          StorageLive(_3);
+          (*_2) = const true;
+          _3 = const ();
+          StorageDead(_3);
+          StorageLive(_4);
+          StorageLive(_5);
+          _5 = copy (_1.1: bool);
+          _4 = Not(move _5);
+          StorageDead(_5);
+          _0 = copy _4;
+          StorageDead(_4);
+          StorageDead(_2);
+          StorageDead(_1);
+          return;
+      }
+  }
++ 
++ ALLOC0 (size: 8, align: 4) { .. }
+  
