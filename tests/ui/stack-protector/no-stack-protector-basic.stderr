@@ -1,2 +1,0 @@
-error: incorrect value `basic` for unstable option `stack-protector` - one of (`none` (default), `strong`, or `all`) was expected
-
