@@ -1052,7 +1052,7 @@ impl Rustc {
         target: TargetSelection,
     ) -> Self {
         let crates = builder
-            .in_tree_crates("rustc-main", Some(target))
+            .in_tree_crates("codetime", Some(target))
             .into_iter()
             .map(|krate| krate.name.to_string())
             .collect();
@@ -1065,7 +1065,7 @@ impl CommandLineStep for Rustc {
     const IS_HOST: bool = true;
 
     fn should_run(run: ShouldRun<'_>) -> ShouldRun<'_> {
-        run.crate_or_deps("rustc-main").path("compiler")
+        run.crate_or_deps("codetime").path("compiler")
     }
 
     fn is_default_step(builder: &Builder<'_>) -> bool {
@@ -1309,7 +1309,7 @@ fn merge_host_and_target_docs(
 }
 
 /// Normalizes crate name to get a name that is used to generate documentation on disk.
-/// Turns `rustc-main` into `rustc_main`.
+/// Turns `codetime` into `rustc_main`.
 fn normalize_doc_crate_name(name: &str) -> String {
     name.replace("-", "_")
 }

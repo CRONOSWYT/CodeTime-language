@@ -315,7 +315,7 @@ impl RunConfig<'_> {
 
         let crates = match alias {
             Alias::Library => self.builder.in_tree_crates("sysroot", Some(self.target)),
-            Alias::Compiler => self.builder.in_tree_crates("rustc-main", Some(self.target)),
+            Alias::Compiler => self.builder.in_tree_crates("codetime", Some(self.target)),
         };
 
         crates.into_iter().map(|krate| krate.name.to_string()).collect()
@@ -1437,7 +1437,7 @@ Alternatively, you can set `build.local-rebuild=true` and use a stage0 compiler 
         if compiler.is_snapshot(self) {
             self.initial_rustc.clone()
         } else {
-            self.sysroot(compiler).join("bin").join(exe("rustc", compiler.host))
+            self.sysroot(compiler).join("bin").join(exe("codetime", compiler.host))
         }
     }
 

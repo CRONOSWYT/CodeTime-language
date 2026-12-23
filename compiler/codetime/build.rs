@@ -34,8 +34,8 @@ fn set_windows_manifest() {
 
     println!("cargo:rerun-if-changed={WINDOWS_MANIFEST_FILE}");
     // Embed the Windows application manifest file.
-    println!("cargo:rustc-link-arg-bin=rustc-main=/MANIFEST:EMBED");
-    println!("cargo:rustc-link-arg-bin=rustc-main=/MANIFESTINPUT:{}", manifest.to_str().unwrap());
+    println!("cargo:rustc-link-arg-bin=codetime=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg-bin=codetime=/MANIFESTINPUT:{}", manifest.to_str().unwrap());
     // Turn linker warnings into errors.
-    println!("cargo:rustc-link-arg-bin=rustc-main=/WX");
+    println!("cargo:rustc-link-arg-bin=codetime=/WX");
 }

@@ -827,7 +827,7 @@ mod snapshot {
         .assert_eq(
             &ctx.config("build")
                 .stage(2)
-                .paths(&["compiler/rustc", "library"])
+                .paths(&["compiler/codetime", "library"])
                 .hosts(&[&host_target(), TEST_TRIPLE_1])
                 .targets(&[&host_target(), TEST_TRIPLE_1, TEST_TRIPLE_2])
                 .render_steps(),

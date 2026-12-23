@@ -5,7 +5,7 @@
 #[macro_export]
 macro_rules! override_c_allocator_in_binary {
     () => {
-        // NOTE: even though Cargo passes `--extern` for this in rustc-main, the crate still has
+        // NOTE: even though Cargo passes `--extern` for this in codetime, the crate still has
         // to be named for the compiler to see the `#[used]` inside it, see
         // <https://github.com/rust-lang/rust/issues/64402>.
         //

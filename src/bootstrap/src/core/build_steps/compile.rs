@@ -1022,10 +1022,10 @@ impl CommandLineStep for Rustc {
     const IS_HOST: bool = true;
 
     fn should_run(run: ShouldRun<'_>) -> ShouldRun<'_> {
-        run.crate_or_deps_filtered("rustc-main", |krate| {
+        run.crate_or_deps_filtered("codetime", |krate| {
             // We can't allow `build rustc` as an alias for this Step, because that's reserved by `Assemble`.
             // Ideally Assemble would use `build compiler` instead, but that seems too confusing to be worth the breaking change.
-            krate.name != "rustc-main"
+            krate.name != "codetime"
         })
     }
 
@@ -1207,7 +1207,7 @@ impl CommandLineStep for Rustc {
         if builder.config.rust_debuginfo_level_rustc == DebuginfoLevel::None {
             // Due to LTO a lot of debug info from C++ dependencies such as jemalloc can make it into
             // our final binaries
-            strip_debug(builder, target, &target_root_dir.join("rustc-main"));
+            strip_debug(builder, target, &target_root_dir.join("codetime"));
         }
 
         builder.ensure(RustcLink::from_rustc(self));
@@ -2124,7 +2124,7 @@ impl CommandLineStep for Assemble {
     const IS_HOST: bool = true;
 
     fn should_run(run: ShouldRun<'_>) -> ShouldRun<'_> {
-        run.path("compiler/rustc").path("compiler")
+        run.path("compiler/codetime").path("compiler")
     }
 
     fn make_run(run: RunConfig<'_>) {
@@ -2599,7 +2599,7 @@ impl CommandLineStep for Assemble {
 
         // Link the compiler binary itself into place
         let out_dir = builder.cargo_out(build_compiler, Mode::Rustc, host);
-        let rustc = out_dir.join(exe("rustc-main", host));
+        let rustc = out_dir.join(exe("codetime", host));
         let bindir = sysroot.join("bin");
         t!(fs::create_dir_all(bindir));
         let compiler = builder.rustc(target_compiler);
@@ -2978,11 +2978,11 @@ pub fn strip_debug(builder: &Builder<'_>, target: TargetSelection, path: &Path) 
     //
     // An example of this is if we run this on librustc_driver.so. In the first invocation:
     // - Cargo will build librustc_driver.so (mtime of 1)
-    // - Cargo will build rustc-main (mtime of 2)
+    // - Cargo will build codetime (mtime of 2)
     // - Bootstrap will strip librustc_driver.so (changing the mtime to 3).
     //
     // In the second invocation of bootstrap, Cargo will see that the mtime of librustc_driver.so
-    // is greater than the mtime of rustc-main, and will rebuild rustc-main. That will then cause
+    // is greater than the mtime of codetime, and will rebuild codetime. That will then cause
     // everything else (standard library, future stages...) to be rebuilt.
     t!(file.set_modified(previous_mtime));
 }

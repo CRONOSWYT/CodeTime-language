@@ -3453,7 +3453,7 @@ impl CommandLineStep for CrateLibrustc {
     const IS_HOST: bool = true;
 
     fn should_run(run: ShouldRun<'_>) -> ShouldRun<'_> {
-        run.crate_or_deps("rustc-main").path("compiler")
+        run.crate_or_deps("codetime").path("compiler")
     }
 
     fn is_default_step(_builder: &Builder<'_>) -> bool {

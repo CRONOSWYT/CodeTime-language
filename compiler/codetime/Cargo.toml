@@ -1,5 +1,5 @@
 [package]
-name = "rustc-main"
+name = "codetime"
 version = "0.0.0"
 edition = "2024"
 

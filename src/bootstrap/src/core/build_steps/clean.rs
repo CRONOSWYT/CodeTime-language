@@ -101,7 +101,7 @@ macro_rules! clean_crate_tree {
 }
 
 clean_crate_tree! {
-    Rustc, Mode::Rustc, "rustc-main";
+    Rustc, Mode::Rustc, "codetime";
     Std, Mode::Std, "sysroot";
 }
 
