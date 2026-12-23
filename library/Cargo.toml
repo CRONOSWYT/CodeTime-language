@@ -3,6 +3,7 @@ cargo-features = ["profile-rustflags"]
 [workspace]
 resolver = "1"
 members = [
+  "codetime",
   "std",
   "sysroot",
 ]

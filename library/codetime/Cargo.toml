@@ -1,0 +1,15 @@
+[package]
+name = "codetime"
+version = "0.0.1"
+license = "MIT OR Apache-2.0"
+description = "CodeTime runtime: primitives the .cdt frontend cannot express"
+edition = "2024"
+
+[lib]
+test = false
+bench = false
+doc = false
+
+[dependencies]
+alloc = { path = "../alloc" }
+core = { path = "../core" }

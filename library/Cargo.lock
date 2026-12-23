@@ -31,14 +31,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alloctests"
-version = "0.0.0"
-dependencies = [
- "rand",
- "rand_xorshift",
-]
-
-[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -58,6 +50,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "codetime"
+version = "0.0.1"
+dependencies = [
+ "alloc",
+ "core",
+]
+
+[[package]]
 name = "compiler_builtins"
 version = "0.1.160"
 dependencies = [
@@ -68,14 +68,6 @@ dependencies = [
 [[package]]
 name = "core"
 version = "0.0.0"
-
-[[package]]
-name = "coretests"
-version = "0.0.0"
-dependencies = [
- "rand",
- "rand_xorshift",
-]
 
 [[package]]
 name = "dlmalloc"
@@ -108,16 +100,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5efc85edd5b83e8394f4371dd0da6859dff63dd387dab8568fece6af4cde6f84"
 dependencies = [
  "rustc-std-workspace-core",
-]
-
-[[package]]
-name = "getopts"
-version = "0.2.24"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df"
-dependencies = [
- "rustc-std-workspace-core",
- "rustc-std-workspace-std",
 ]
 
 [[package]]
@@ -221,24 +203,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "proc_macro"
-version = "0.0.0"
-dependencies = [
- "core",
- "rustc-literal-escaper",
- "std",
-]
-
-[[package]]
-name = "profiler_builtins"
-version = "0.0.0"
-dependencies = [
- "cc",
- "compiler_builtins",
- "core",
-]
-
-[[package]]
 name = "r-efi"
 version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -291,15 +255,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustc-literal-escaper"
-version = "0.0.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfe6f213fb658c8fb95baabd5420393438cf5a98d707f5dd701d9197c705f71e"
-dependencies = [
- "rustc-std-workspace-core",
-]
-
-[[package]]
 name = "rustc-std-workspace-alloc"
 version = "1.99.0"
 dependencies = [
@@ -312,13 +267,6 @@ version = "1.99.0"
 dependencies = [
  "compiler_builtins",
  "core",
-]
-
-[[package]]
-name = "rustc-std-workspace-std"
-version = "1.99.0"
-dependencies = [
- "std",
 ]
 
 [[package]]
@@ -372,19 +320,7 @@ dependencies = [
 name = "sysroot"
 version = "0.0.0"
 dependencies = [
- "proc_macro",
- "profiler_builtins",
- "std",
- "test",
-]
-
-[[package]]
-name = "test"
-version = "0.0.0"
-dependencies = [
- "core",
- "getopts",
- "libc",
+ "codetime",
  "std",
 ]
 
@@ -465,3 +401,7 @@ dependencies = [
  "rustc-std-workspace-alloc",
  "rustc-std-workspace-core",
 ]
+
+[[patch.unused]]
+name = "rustc-std-workspace-std"
+version = "1.99.0"

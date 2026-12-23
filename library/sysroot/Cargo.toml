@@ -13,10 +13,8 @@ doc = false
 
 # this is a dummy crate to ensure that all required crates appear in the sysroot
 [dependencies]
-proc_macro = { path = "../proc_macro", public = true }
-profiler_builtins = { path = "../profiler_builtins", optional = true }
+codetime = { path = "../codetime", public = true }
 std = { path = "../std", public = true }
-test = { path = "../test", public = true }
 
 # Forward features to the `std` crate as necessary
 [features]
@@ -30,7 +28,6 @@ llvm-libunwind = ["std/llvm-libunwind"]
 system-llvm-libunwind = ["std/system-llvm-libunwind"]
 optimize_for_size = ["std/optimize_for_size"]
 panic-unwind = ["std/panic-unwind"]
-profiler = ["dep:profiler_builtins"]
 windows_raw_dylib = ["std/windows_raw_dylib"]
 
 [lints.cargo]
