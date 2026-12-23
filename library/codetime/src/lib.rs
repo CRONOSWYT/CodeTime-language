@@ -16,7 +16,7 @@ pub mod sys;
 pub mod texto;
 
 pub use memoria::{Alocado, alocar, liberar};
-pub use sys::{cstr, datos, pint, pptr, sisc0, sisc1, sisc2, sisc3, sisc4, sisc5, sisc6};
+pub use sys::{cstr, datos, lee, pint, pptr, sisc0, sisc1, sisc2, sisc3, sisc4, sisc5, sisc6};
 // `fijar` is `Alocado::fijar` — a method on the hidden guard, emitted by
 // the frontend; there is intentionally no free function.
 pub use texto::Texto;

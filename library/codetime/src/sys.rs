@@ -104,3 +104,28 @@ pub fn pint(p: *const u8) -> usize {
 pub fn pptr(n: usize) -> *mut u8 {
     n as *mut u8
 }
+
+/// `lee(buf)` — read stdin into `buf` until EOF/newline, at most 4096
+/// bytes. Returns the number of bytes read (`-errno` on failure).
+///
+/// # Safety
+/// `buf` must point to writable memory of at least 4096 bytes.
+#[inline]
+pub unsafe fn lee(buf: *mut u8) -> i64 {
+    let mut total = 0usize;
+    while total < 4096 {
+        let n = unsafe {
+            syscall6(0, 0, buf.add(total) as i64, (4096 - total) as i64, 0, 0, 0)
+        };
+        if n <= 0 {
+            break;
+        }
+        total += n as usize;
+        // stop after a newline so interactive use doesn't block
+        let last = unsafe { *buf.add(total - 1) };
+        if last == b'\n' {
+            break;
+        }
+    }
+    total as i64
+}

@@ -20,11 +20,18 @@
 //!   yapi Name(args) -> Name { field: arg, ... } using same-file defs
 //!   escapes \e and \x fixed inside string literals
 //!   `;` after `}` before else/elif is dropped (Rust else must be adjacent)
+//!   texto -> codetime::Texto (type + string/backtick literals)
+//!   ternary `c ? a : b` -> `(if (c) { a } else { b })`
+//!   prefix ++x/--x -> `({ x += 1; x })`
+//!   runtime builtins -> codetime:: calls:
+//!     alocar/liberar/lee/sisc(n,a1..a6)/datos/cstr/pint/pptr
+//!   asm("...") -> unsafe { core::arch::asm!("...") } (verbatim template)
 //!
 //! NOT covered yet (needs deeper/type-directed work):
-//!   ternary ?:, texto `+` concat, texto[i] byte indexing, builtins
-//!   (alocar/sisc/asm/typeof/datos/cstr/pint/pptr/fijar/liberar/lee),
-//!   prefix ++/--, ptr arithmetic p+n, `use` package resolution.
+//!   `texto` return-type inference, `p + n` ptr arithmetic, `fijar` RAII
+//!   disarm (alocar currently yields a raw ptr, not an owned guard),
+//!   `typeof(x)`, `presi("{a + b}")` expression interpolation,
+//!   `use` package resolution, globals at item level.
 
 use std::collections::HashMap;
 
@@ -218,6 +225,8 @@ enum Mode {
     Expr,
     /// inside yapi/enum/union body: no let, `;` -> `,`, variant transform
     TypeBody,
+    /// match-arm pattern: literals stay raw (no `Texto::from` wrapping)
+    Pat,
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +369,7 @@ fn rewrite_seq(
                         continue;
                     }
                     // postfix `++`/`--` -> `+= 1` / `-= 1`
+                    // prefix `++x`/`--x` -> `{ x += 1; x }` / `{ x -= 1; x }`
                     token::Plus | token::Minus
                         if token_spacing(&tt) == Some(Spacing::Joint)
                             && next.is_some_and(|n| is_punct(n, t.kind)) =>
@@ -378,6 +388,38 @@ fn rewrite_seq(
                                 span,
                             ));
                             i += 2;
+                        } else if let Some(target) =
+                            tts.get(i + 2).filter(|t| ident_of(t).is_some())
+                        {
+                            let kind = if t.kind == token::Plus {
+                                token::PlusEq
+                            } else {
+                                token::MinusEq
+                            };
+                            let target = target.clone();
+                            // `( { x op= 1; x } )` — parens so the block
+                            // can be an operand of surrounding operators.
+                            out.push(delimited(
+                                DelimSpan::from_single(span),
+                                Delimiter::Parenthesis,
+                                vec![delimited(
+                                    DelimSpan::from_single(span),
+                                    Delimiter::Brace,
+                                    vec![
+                                        target.clone(),
+                                        tok(kind, span),
+                                        literal_tok(
+                                            token::Integer,
+                                            "1",
+                                            if suppress_suffix { None } else { Some("i64") },
+                                            span,
+                                        ),
+                                        tok(token::Semi, span),
+                                        target,
+                                    ],
+                                )],
+                            ));
+                            i += 3;
                         } else {
                             out.push(tt.clone());
                             i += 1;
@@ -393,6 +435,18 @@ fn rewrite_seq(
                     {
                         out.push(tok(token::PathSep, span));
                         i += 1;
+                        at_stmt_start = false;
+                        continue;
+                    }
+                    // `cond ? a : b` -> `(if (cond) { a } else { b })`
+                    token::Question if mode != Mode::TypeBody => {
+                        match try_ternary(out, tts, i, yapis) {
+                            Some(used) => i += used,
+                            None => {
+                                out.push(tt.clone());
+                                i += 1;
+                            }
+                        }
                         at_stmt_start = false;
                         continue;
                     }
@@ -418,13 +472,30 @@ fn rewrite_seq(
                             _ => tt.clone(),
                         }
                     }
-                    token::Str => {
+                    token::Str if mode != Mode::Pat => {
                         let fixed = fix_str_escapes(lit.symbol.as_str());
-                        if fixed == lit.symbol.as_str() {
+                        // `texto` literals become `codetime::Texto::from("..")`
+                        let lit_tt = if fixed == lit.symbol.as_str() {
                             tt.clone()
                         } else {
                             literal_tok(token::Str, &fixed, lit.suffix.as_ref().map(|s| s.as_str()), span)
+                        };
+                        out.push(ident_tok(Symbol::intern("codetime"), span));
+                        out.push(tok(token::PathSep, span));
+                        out.push(ident_tok(Symbol::intern("Texto"), span));
+                        out.push(tok(token::PathSep, span));
+                        out.push(ident_tok(Symbol::intern("from"), span));
+                        out.push(delimited(
+                            DelimSpan::from_single(span),
+                            Delimiter::Parenthesis,
+                            vec![lit_tt],
+                        ));
+                        i += 1;
+                        at_stmt_start = false;
+                        if fn_state != 0 {
+                            fn_state = 0;
                         }
+                        continue;
                     }
                     _ => tt.clone(),
                 };
@@ -497,15 +568,12 @@ fn rewrite_seq(
             && next.is_some_and(|n| is_punct(n, token::Colon))
         {
             let is_mut = next2.is_some_and(|n| is_ident(n, kw::Mut));
-            let renamed = type_rename(name, out.last());
             out.push(ident_tok(kw::Let, span));
             if is_mut {
                 out.push(ident_tok(kw::Mut, span));
             }
-            out.push(match renamed {
-                Some(r) => ident_tok(Symbol::intern(r), span),
-                None => tt.clone(),
-            });
+            let prev_tt = out.last().copied();
+            push_type_name(&mut out, name, span, prev_tt);
             out.push(tok(token::Colon, span));
             i += if is_mut { 3 } else { 2 };
             at_stmt_start = false;
@@ -535,10 +603,8 @@ fn rewrite_seq(
         }
 
         // ---- default: type rename or plain ident ----
-        match type_rename(name, out.last()) {
-            Some(r) => out.push(ident_tok(Symbol::intern(r), span)),
-            None => out.push(tt.clone()),
-        }
+        let prev_tt = out.last().copied();
+        push_type_name(&mut out, name, span, prev_tt);
         // yapi constructor: Name(args) -> Name { field: value, ... }
         if let Some(fields) = yapis.get(&name)
             && let Some(TokenTree::Delimited(dsp, _, Delimiter::Parenthesis, inner)) = next
@@ -585,6 +651,23 @@ fn rewrite_seq(
     out
 }
 
+/// Push a type-name ident, desugaring CodeTime types to their runtime
+/// paths. `texto` becomes `codetime::Texto` (multi-token path).
+fn push_type_name(out: &mut Vec<TokenTree>, name: Symbol, span: Span, prev: Option<TokenTree>) {
+    let prev_ref = prev.as_ref();
+    let after_dot = prev_ref.is_some_and(|p| is_punct(p, token::Dot));
+    if !after_dot && name == Symbol::intern("texto") {
+        out.push(ident_tok(Symbol::intern("codetime"), span));
+        out.push(tok(token::PathSep, span));
+        out.push(ident_tok(Symbol::intern("Texto"), span));
+        return;
+    }
+    match type_rename(name, prev_ref) {
+        Some(r) => out.push(ident_tok(Symbol::intern(r), span)),
+        None => out.push(ident_tok(name, span)),
+    }
+}
+
 fn type_rename(name: Symbol, prev: Option<&TokenTree>) -> Option<&'static str> {
     let after_dot = prev.is_some_and(|p| is_punct(p, token::Dot));
     if after_dot {
@@ -596,8 +679,6 @@ fn type_rename(name: Symbol, prev: Option<&TokenTree>) -> Option<&'static str> {
         Some("f64")
     } else if name == Symbol::intern("char") {
         Some("u8")
-    } else if name == Symbol::intern("texto") {
-        Some("String")
     } else {
         None
     }
@@ -689,6 +770,66 @@ fn dispatch_ident(
                 Some(1)
             }
         }
+        // ---- asm("...") -> unsafe { core::arch::asm!("...") } ----
+        // The template must stay a raw string literal (asm! requires a
+        // literal), so the first arg is peeled like `presi`'s format.
+        n if allow_builtin && n == Symbol::intern("asm") => {
+            if let Some(TokenTree::Delimited(dsp, _, Delimiter::Parenthesis, inner)) = next {
+                let span = dsp.entire();
+                let inner_t = inner_vec(inner);
+                let mut call_inner: Vec<TokenTree> = Vec::new();
+                let mut rest = &inner_t[..];
+                if let Some(TokenTree::Token(t, _)) = inner_t.first()
+                    && let token::Literal(lit) = t.kind
+                    && matches!(lit.kind, token::Str | token::StrRaw(_))
+                {
+                    // asm! treats `{}` as operand slots; double the braces
+                    // so the template is emitted truly verbatim.
+                    let fixed = fix_str_escapes(lit.symbol.as_str())
+                        .replace('{', "{{")
+                        .replace('}', "}}");
+                    call_inner.push(literal_tok(
+                        token::Str,
+                        &fixed,
+                        lit.suffix.as_ref().map(|s| s.as_str()),
+                        span,
+                    ));
+                    rest = &inner_t[1..];
+                    if !rest.is_empty() {
+                        call_inner.push(tok(token::Comma, span));
+                        call_inner.extend(rewrite_seq(rest, yapis, Mode::Expr, false));
+                    }
+                } else {
+                    call_inner.extend(rewrite_seq(&inner_t, yapis, Mode::Expr, false));
+                }
+                // core::arch::asm!( ... )
+                let mut call = vec![
+                    ident_tok(Symbol::intern("core"), span),
+                    tok(token::PathSep, span),
+                    ident_tok(Symbol::intern("arch"), span),
+                    tok(token::PathSep, span),
+                    ident_tok(Symbol::intern("asm"), span),
+                    tok(token::Bang, span),
+                    delimited(*dsp, Delimiter::Parenthesis, call_inner),
+                ];
+                call.shrink_to_fit();
+                out.extend(unsafe_wrap(span, call));
+                Some(2)
+            } else {
+                out.push(tt.clone());
+                Some(1)
+            }
+        }
+        // ---- runtime builtins -> codetime:: paths ----
+        n if allow_builtin && is_runtime_builtin(n) => {
+            if let Some(TokenTree::Delimited(dsp, _, Delimiter::Parenthesis, inner)) = next {
+                out.extend(builtin_desugar(name, inner, *dsp, yapis));
+                Some(2)
+            } else {
+                out.push(tt.clone());
+                Some(1)
+            }
+        }
         _ => None,
     }
 }
@@ -712,14 +853,40 @@ fn presi_desugar(
         Some(token::Literal(token::Lit { kind: token::Str | token::StrRaw(_), .. }))
     );
 
-    if inner_t.is_empty() || is_fmt_first {
-        // presi() -> println!(""); presi("fmt", args..) -> println!("fmt", args..)
-        let new_inner = if inner_t.is_empty() {
-            vec![literal_tok(token::Str, "", None, span)]
-        } else {
-            rewrite_seq(&inner_t, yapis, Mode::Expr, false)
-        };
+    if is_fmt_first {
+        // The format string must stay a plain `&str` literal — `println!`
+        // requires a literal, so it is emitted raw (escape-fixed) and only
+        // the remaining args go through the rewriter.
+        let mut new_inner = Vec::new();
+        if let Some(first) = inner_t.first() {
+            if let TokenTree::Token(t, _) = first
+                && let token::Literal(lit) = t.kind
+            {
+                let fixed = fix_str_escapes(lit.symbol.as_str());
+                new_inner.push(literal_tok(
+                    token::Str,
+                    &fixed,
+                    lit.suffix.as_ref().map(|s| s.as_str()),
+                    span,
+                ));
+            }
+        }
+        let rest = &inner_t[1..];
+        if !rest.is_empty() {
+            new_inner.push(tok(token::Comma, span));
+            new_inner.extend(rewrite_seq(rest, yapis, Mode::Expr, false));
+        }
         out.push(delimited(dspan, Delimiter::Parenthesis, new_inner));
+        return out;
+    }
+
+    if inner_t.is_empty() {
+        // presi() -> println!("")
+        out.push(delimited(
+            dspan,
+            Delimiter::Parenthesis,
+            vec![literal_tok(token::Str, "", None, span)],
+        ));
         return out;
     }
 
@@ -864,7 +1031,7 @@ fn try_ubah(
         let pat = if is_def {
             vec![ident_tok(kw::Underscore, ubah_span)]
         } else {
-            rewrite_seq(&pat, yapis, Mode::Expr, false)
+            rewrite_seq(&pat, yapis, Mode::Pat, false)
         };
         // collect body until next case/defaut or end
         let mut case_body: Vec<TokenTree> = Vec::new();
@@ -950,4 +1117,264 @@ fn emit_arm(
         body_r,
     ));
     out.push(tok(token::Comma, span));
+}
+
+// ---------------------------------------------------------------------------
+// runtime builtins -> `codetime::` calls
+// ---------------------------------------------------------------------------
+
+fn is_runtime_builtin(name: Symbol) -> bool {
+    name == Symbol::intern("alocar")
+        || name == Symbol::intern("liberar")
+        || name == Symbol::intern("sisc")
+        || name == Symbol::intern("datos")
+        || name == Symbol::intern("cstr")
+        || name == Symbol::intern("pint")
+        || name == Symbol::intern("pptr")
+        || name == Symbol::intern("lee")
+}
+
+/// `codetime::<fname>(args)` as a token sequence.
+fn cd_call(span: Span, fname: &str, args: Vec<TokenTree>) -> Vec<TokenTree> {
+    let mut out = vec![
+        ident_tok(Symbol::intern("codetime"), span),
+        tok(token::PathSep, span),
+        ident_tok(Symbol::intern(fname), span),
+        delimited(DelimSpan::from_single(span), Delimiter::Parenthesis, args),
+    ];
+    out.shrink_to_fit();
+    out
+}
+
+/// Wrap tokens as `( unsafe { ... } )` — parenthesized so the block can sit
+/// anywhere an expression can (bare blocks can't be a binop's left operand).
+fn unsafe_wrap(span: Span, inner: Vec<TokenTree>) -> Vec<TokenTree> {
+    vec![delimited(
+        DelimSpan::from_single(span),
+        Delimiter::Parenthesis,
+        vec![
+            ident_tok(kw::Unsafe, span),
+            delimited(DelimSpan::from_single(span), Delimiter::Brace, inner),
+        ],
+    )]
+}
+
+/// `(expr) as Ty` for the small set of cast targets we emit — the expr is
+/// always parenthesized so multi-token expressions can't bind wrongly.
+fn as_cast(span: Span, expr: Vec<TokenTree>, ty: &[&str]) -> Vec<TokenTree> {
+    let mut out = vec![delimited(
+        DelimSpan::from_single(span),
+        Delimiter::Parenthesis,
+        expr,
+    )];
+    out.push(ident_tok(kw::As, span));
+    for seg in ty {
+        match *seg {
+            "*mut" => {
+                out.push(tok(token::Star, span));
+                out.push(ident_tok(kw::Mut, span));
+            }
+            "*const" => {
+                out.push(tok(token::Star, span));
+                out.push(ident_tok(kw::Const, span));
+            }
+            _ => out.push(ident_tok(Symbol::intern(seg), span)),
+        }
+    }
+    out
+}
+
+fn builtin_desugar(
+    name: Symbol,
+    inner: &TokenStream,
+    dspan: DelimSpan,
+    yapis: &HashMap<Symbol, Vec<Symbol>>,
+) -> Vec<TokenTree> {
+    let span = dspan.entire();
+    let inner_t = inner_vec(inner);
+    let args: Vec<Vec<TokenTree>> = split_top(&inner_t, &[token::Comma])
+        .iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| rewrite_seq(p, yapis, Mode::Expr, false))
+        .collect();
+
+    if name == Symbol::intern("sisc") {
+        // sisc(nr, a1..a6) -> unsafe { codetime::siscK(nr, a1..aK) }
+        let arity = args.len().saturating_sub(1).min(6);
+        let fname = format!("sisc{}", arity);
+        let call = cd_call(span, &fname, args.concat());
+        return unsafe_wrap(span, call);
+    }
+
+    let mut arg_iter = args.into_iter();
+    let first = arg_iter.next().unwrap_or_default();
+
+    if name == Symbol::intern("alocar") {
+        // alocar(n) -> unsafe { codetime::alocar(n as usize) } : *mut u8
+        let call = cd_call(span, "alocar", as_cast(span, first, &["usize"]));
+        return unsafe_wrap(span, call);
+    }
+    if name == Symbol::intern("liberar") {
+        // liberar(p) -> unsafe { codetime::liberar(p as *mut u8) }
+        let call = cd_call(span, "liberar", as_cast(span, first, &["*mut", "u8"]));
+        return unsafe_wrap(span, call);
+    }
+    if name == Symbol::intern("datos") {
+        // datos(t) -> codetime::datos(&(t)) : *const u8
+        let inner_args = vec![
+            tok(token::And, span),
+            delimited(DelimSpan::from_single(span), Delimiter::Parenthesis, first),
+        ];
+        return cd_call(span, "datos", inner_args);
+    }
+    if name == Symbol::intern("cstr") {
+        // cstr(t) -> unsafe { codetime::cstr(&(t)) } : *mut u8
+        let inner_args = vec![
+            tok(token::And, span),
+            delimited(DelimSpan::from_single(span), Delimiter::Parenthesis, first),
+        ];
+        let call = cd_call(span, "cstr", inner_args);
+        return unsafe_wrap(span, call);
+    }
+    if name == Symbol::intern("pint") {
+        // pint(p) -> (codetime::pint(p as *const u8)) as i64
+        let call = cd_call(span, "pint", as_cast(span, first, &["*const", "u8"]));
+        let mut wrapped = vec![delimited(
+            DelimSpan::from_single(span),
+            Delimiter::Parenthesis,
+            as_cast(span, call, &["i64"]),
+        )];
+        wrapped.shrink_to_fit();
+        return wrapped;
+    }
+    if name == Symbol::intern("pptr") {
+        // pptr(n) -> codetime::pptr(n as usize) : *mut u8
+        return cd_call(span, "pptr", as_cast(span, first, &["usize"]));
+    }
+    if name == Symbol::intern("lee") {
+        // lee(buf) -> unsafe { codetime::lee(buf as *mut u8) } : i64
+        let call = cd_call(span, "lee", as_cast(span, first, &["*mut", "u8"]));
+        return unsafe_wrap(span, call);
+    }
+
+    Vec::new()
+}
+
+// ---------------------------------------------------------------------------
+// ternary `cond ? a : b` -> `(if (cond) { a } else { b })`
+// ---------------------------------------------------------------------------
+
+/// A token that cannot appear inside an expression — scanning backwards
+/// from `?`, the first of these marks where the condition starts.
+fn is_expr_boundary(tt: &TokenTree) -> bool {
+    if let TokenTree::Token(t, _) = tt {
+        match t.kind {
+            token::Semi
+            | token::Comma
+            | token::Eq
+            | token::FatArrow
+            | token::Colon
+            | token::Question
+            | token::PlusEq
+            | token::MinusEq
+            | token::StarEq
+            | token::SlashEq
+            | token::PercentEq
+            | token::CaretEq
+            | token::AndEq
+            | token::OrEq
+            | token::ShlEq
+            | token::ShrEq => return true,
+            _ => {}
+        }
+    }
+    if let Some(name) = ident_of(tt) {
+        const BOUNDARY: &[&str] = &[
+            "let", "return", "if", "else", "while", "for", "loop", "match", "break",
+            "continue", "in", "const", "static", "fn", "struct", "enum", "union", "impl",
+            "trait", "type", "where", "move", "async", "unsafe", "do", "yield", "become",
+            "priv", "abstract", "final", "override", "macro", "typeof", "unsized",
+        ];
+        let s: &str = &*name.as_str();
+        return BOUNDARY.iter().any(|b| *b == s);
+    }
+    false
+}
+
+/// Try to rewrite `cond ? then : else` starting at `tts[q]` == `?`.
+/// The condition has already been emitted into `out` (rewritten); it is
+/// drained from its expression start. Returns tokens consumed.
+fn try_ternary(
+    out: &mut Vec<TokenTree>,
+    tts: &[TokenTree],
+    q: usize,
+    yapis: &HashMap<Symbol, Vec<Symbol>>,
+) -> Option<usize> {
+    // 1. condition start: scan `out` backwards to the nearest boundary.
+    let mut start = out.len();
+    while start > 0 && !is_expr_boundary(&out[start - 1]) {
+        start -= 1;
+    }
+    if start == out.len() {
+        return None; // `?` with empty condition — not a ternary
+    }
+
+    // 2. matching `:` for our `?` — stack over nested `?`/`:` pairs.
+    let mut depth = 1i32;
+    let mut colon = None;
+    for (k, t) in tts[q + 1..].iter().enumerate() {
+        if is_punct(t, token::Question) {
+            depth += 1;
+        } else if is_punct(t, token::Colon) {
+            depth -= 1;
+            if depth == 0 {
+                colon = Some(q + 1 + k);
+                break;
+            }
+        }
+    }
+    let colon = colon?;
+
+    // 3. end of the else branch: first top-level `;`/`,`/`=>`, an
+    //    unmatched `:`, or the end of this token group.
+    let mut qdepth = 0i32;
+    let mut end = tts.len();
+    for (k, t) in tts[colon + 1..].iter().enumerate() {
+        if is_punct(t, token::Question) {
+            qdepth += 1;
+        } else if is_punct(t, token::Colon) {
+            if qdepth == 0 {
+                end = colon + 1 + k;
+                break;
+            }
+            qdepth -= 1;
+        } else if is_punct(t, token::Semi)
+            || is_punct(t, token::Comma)
+            || is_punct(t, token::FatArrow)
+        {
+            end = colon + 1 + k;
+            break;
+        }
+    }
+
+    // 4. emit `(if (cond) { then } else { else })`
+    let span = tt_span(&tts[q]);
+    let cond: Vec<TokenTree> = out.drain(start..).collect();
+    let then_t = rewrite_seq(&tts[q + 1..colon], yapis, Mode::Expr, false);
+    let else_t = rewrite_seq(&tts[colon + 1..end], yapis, Mode::Expr, false);
+
+    let paren = |inner: Vec<TokenTree>| {
+        delimited(DelimSpan::from_single(span), Delimiter::Parenthesis, inner)
+    };
+    let brace = |inner: Vec<TokenTree>| {
+        delimited(DelimSpan::from_single(span), Delimiter::Brace, inner)
+    };
+    out.push(paren(vec![
+        ident_tok(kw::If, span),
+        paren(cond),
+        brace(then_t),
+        ident_tok(kw::Else, span),
+        brace(else_t),
+    ]));
+    Some(end - q)
 }
