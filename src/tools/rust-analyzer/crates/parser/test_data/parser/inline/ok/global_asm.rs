@@ -1,1 +1,0 @@
-k#global_asm("")

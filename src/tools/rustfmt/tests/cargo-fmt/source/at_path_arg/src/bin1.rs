@@ -1,3 +1,0 @@
-fn needs_formatting(
-) {
-}

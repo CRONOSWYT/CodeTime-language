@@ -324,7 +324,17 @@ pub(crate) fn detect_llvm_freshness(config: &Config, is_git: bool) -> PathFreshn
     assert!(cfg!(not(test)), "unit tests shouldn't care about LLVM freshness");
 
     if is_git {
-        config.check_path_modifications(LLVM_INVALIDATION_PATHS)
+        match config.check_path_modifications(LLVM_INVALIDATION_PATHS) {
+            PathFreshness::MissingUpstream => {
+                // CodeTime: our fork does not carry upstream git history, so there is
+                // no bors merge commit to derive the CI LLVM sha from. Fall back to a
+                // pinned upstream commit (override with CODETIME_CI_LLVM_SHA).
+                let sha = std::env::var("CODETIME_CI_LLVM_SHA")
+                    .unwrap_or_else(|_| "9431e4e320dee2ca9b1ddc393113a8d41d673ad5".to_owned());
+                PathFreshness::LastModifiedUpstream { upstream: sha }
+            }
+            freshness => freshness,
+        }
     } else if let Some(info) = crate::utils::channel::read_commit_info_file(&config.src) {
         PathFreshness::LastModifiedUpstream { upstream: info.sha.trim().to_owned() }
     } else {

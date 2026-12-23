@@ -1,5 +1,0 @@
-fn needs_formatting() {
-
-
-
-}

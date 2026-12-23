@@ -32,6 +32,7 @@ use crate::lexer::StripTokens;
 
 pub mod lexer;
 
+mod cdt;
 mod diagnostics;
 
 // Unwrap the result if `Ok`, otherwise emit the diagnostics and abort.
@@ -230,7 +231,23 @@ fn source_file_to_stream<'psess>(
         ));
     });
 
-    lexer::lex_token_trees(psess, src.as_str(), source_file.start_pos, override_span, strip_tokens)
+    let stream = lexer::lex_token_trees(
+        psess,
+        src.as_str(),
+        source_file.start_pos,
+        override_span,
+        strip_tokens,
+    )?;
+
+    // CodeTime: `.cdt` files get their token stream rewritten to Rust
+    // syntax before parsing.
+    if let FileName::Real(path) = &source_file.name
+        && path.extension().is_some_and(|e| e == "cdt")
+    {
+        return Ok(cdt::rewrite(stream));
+    }
+
+    Ok(stream)
 }
 
 /// Runs the given subparser `f` on the tokens of the given `attr`'s item.
