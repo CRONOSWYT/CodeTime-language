@@ -36,7 +36,8 @@
 //! Top-level `x: [mut] T = e;` becomes `#[allow(non_upper_case_globals)]
 //! static [mut] x: T = e;` — requires const-evaluable initializers.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use rustc_ast::token::{self, IdentKind, Token, TokenKind};
 use rustc_ast::tokenstream::{DelimSpan, DelimSpacing, Delimiter, Spacing, TokenStream, TokenTree};
@@ -209,6 +210,72 @@ fn collect_yapis(stream: &TokenStream, map: &mut HashMap<Symbol, Vec<Symbol>>) {
     }
 }
 
+/// Package names imported via `use pkg;` in this file. `pkg.fn(...)` call
+/// syntax must become `pkg::fn(...)` — Rust parses `a.b()` as a method
+/// call on a value, not a module path. Collected in a pre-pass and shared
+/// with every `rewrite_seq` recursion via thread-local (avoids threading
+/// a parameter through ~20 call sites).
+thread_local! {
+    static CDT_PKGS: RefCell<HashSet<Symbol>> = const { RefCell::new(HashSet::new()) };
+}
+
+fn is_toolchain_path(name: Symbol) -> bool {
+    matches!(
+        &*name.as_str(),
+        "self" | "crate" | "super" | "std" | "core" | "alloc" | "codetime"
+    )
+}
+
+fn collect_uses(stream: &TokenStream, set: &mut HashSet<Symbol>) {
+    let tts: Vec<TokenTree> = stream.iter().cloned().collect();
+    for (i, tt) in tts.iter().enumerate() {
+        if ident_of(tt) != Some(kw::Use) {
+            if let Some(inner) = stream_of(tt) {
+                collect_uses(inner, set);
+            }
+            continue;
+        }
+        // Bound names = last path segment, or members of a trailing
+        // `::{a, b}` group — same rule as Rust `use`.
+        let mut cur: Option<Symbol> = None;
+        let mut group_members: Vec<Symbol> = Vec::new();
+        let mut j = i + 1;
+        while j < tts.len() && !is_punct(&tts[j], token::Semi) {
+            let t = &tts[j];
+            if is_punct(t, token::PathSep) {
+                cur = None;
+            } else if let TokenTree::Delimited(_, _, Delimiter::Brace, inner) = t {
+                for m in inner.iter() {
+                    if let Some(s) = ident_of(m) {
+                        group_members.push(s);
+                    }
+                }
+            } else if let Some(s) = ident_of(t) {
+                cur = Some(s);
+            }
+            j += 1;
+        }
+        if group_members.is_empty() {
+            if let Some(c) = cur {
+                group_members.push(c);
+            }
+        }
+        for name in group_members {
+            if !is_toolchain_path(name) {
+                set.insert(name);
+            }
+        }
+    }
+}
+
+fn pkg_member_access(name: Symbol, next: Option<&TokenTree>, next2: Option<&TokenTree>) -> bool {
+    CDT_PKGS.with(|pkgs| {
+        pkgs.borrow().contains(&name)
+            && next.is_some_and(|n| is_punct(n, token::Dot))
+            && next2.and_then(ident_of).is_some()
+    })
+}
+
 // ---------------------------------------------------------------------------
 // entry point
 // ---------------------------------------------------------------------------
@@ -216,7 +283,10 @@ fn collect_yapis(stream: &TokenStream, map: &mut HashMap<Symbol, Vec<Symbol>>) {
 pub fn rewrite(stream: TokenStream) -> TokenStream {
     let mut yapis = HashMap::new();
     collect_yapis(&stream, &mut yapis);
+    let mut pkgs = HashSet::new();
+    collect_uses(&stream, &mut pkgs);
     let tts: Vec<TokenTree> = stream.iter().cloned().collect();
+    CDT_PKGS.with(|cell| *cell.borrow_mut() = pkgs);
     TokenStream::new(rewrite_seq(&tts, &yapis, Mode::Top, false))
 }
 
@@ -617,6 +687,16 @@ fn rewrite_seq(
             continue;
         }
 
+        // ---- package member access: `pkg.fn` -> `pkg::fn` ----
+        // Only for names imported via `use pkg;` (see collect_uses).
+        if pkg_member_access(name, next, next2) {
+            out.push(ident_tok(name, span));
+            out.push(tok(token::PathSep, span));
+            i += 2; // skip the `.` — the member ident is handled next round
+            at_stmt_start = false;
+            continue;
+        }
+
         // ---- arrow single-ident: `x => e` -> `|x| e` ----
         if next.is_some_and(|n| is_punct(n, token::FatArrow)) {
             out.push(tok(token::Or, span));
@@ -856,6 +936,24 @@ fn dispatch_ident(
                 out.push(tt.clone());
                 Some(1)
             }
+        }
+        // ---- `use pkg::...` -> `use codetime::pkg::...` ----
+        // CodeTime packages live as modules of the `codetime` runtime
+        // crate. Toolchain paths (std/core/alloc/self/crate/super and
+        // `codetime` itself) pass through untouched.
+        n if n == kw::Use => {
+            out.push(tt.clone());
+            if let Some(first) = next.and_then(ident_of) {
+                let toolchain = matches!(
+                    &*first.as_str(),
+                    "self" | "crate" | "super" | "std" | "core" | "alloc" | "codetime"
+                );
+                if !toolchain {
+                    out.push(ident_tok(Symbol::intern("codetime"), span));
+                    out.push(tok(token::PathSep, span));
+                }
+            }
+            Some(1)
         }
         _ => None,
     }
@@ -1347,9 +1445,17 @@ fn try_ternary(
     }
 
     // 2. matching `:` for our `?` — stack over nested `?`/`:` pairs.
+    //    Abort at statement boundaries so a stray `?` (e.g. Rust's try
+    //    operator `f()?`) can't pair with a `:` from a later statement.
     let mut depth = 1i32;
     let mut colon = None;
     for (k, t) in tts[q + 1..].iter().enumerate() {
+        if is_punct(t, token::Semi)
+            || is_punct(t, token::Comma)
+            || is_punct(t, token::FatArrow)
+        {
+            return None;
+        }
         if is_punct(t, token::Question) {
             depth += 1;
         } else if is_punct(t, token::Colon) {

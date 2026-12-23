@@ -11,9 +11,15 @@
 
 extern crate alloc;
 
+pub mod fs;
+pub mod io;
+pub mod math;
 pub mod memoria;
+pub mod mem;
 pub mod sys;
 pub mod texto;
+pub mod time;
+pub mod txt;
 
 pub use memoria::{Alocado, alocar, liberar};
 pub use sys::{cstr, datos, lee, pint, pptr, sisc0, sisc1, sisc2, sisc3, sisc4, sisc5, sisc6};
