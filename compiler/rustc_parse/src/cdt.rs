@@ -31,7 +31,10 @@
 //!   `texto` return-type inference, `p + n` ptr arithmetic, `fijar` RAII
 //!   disarm (alocar currently yields a raw ptr, not an owned guard),
 //!   `typeof(x)`, `presi("{a + b}")` expression interpolation,
-//!   `use` package resolution, globals at item level.
+//!   `use` package resolution, `texto` globals (static init must be const).
+//!
+//! Top-level `x: [mut] T = e;` becomes `#[allow(non_upper_case_globals)]
+//! static [mut] x: T = e;` — requires const-evaluable initializers.
 
 use std::collections::HashMap;
 
@@ -214,7 +217,7 @@ pub fn rewrite(stream: TokenStream) -> TokenStream {
     let mut yapis = HashMap::new();
     collect_yapis(&stream, &mut yapis);
     let tts: Vec<TokenTree> = stream.iter().cloned().collect();
-    TokenStream::new(rewrite_seq(&tts, &yapis, Mode::Stmt, false))
+    TokenStream::new(rewrite_seq(&tts, &yapis, Mode::Top, false))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -227,6 +230,8 @@ enum Mode {
     TypeBody,
     /// match-arm pattern: literals stay raw (no `Texto::from` wrapping)
     Pat,
+    /// crate top level: like Stmt, but `x: T = e;` becomes `static`/`static mut`
+    Top,
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +246,7 @@ fn rewrite_seq(
 ) -> Vec<TokenTree> {
     let mut out: Vec<TokenTree> = Vec::with_capacity(tts.len() + 8);
     let mut i = 0usize;
-    let mut at_stmt_start = mode == Mode::Stmt;
+    let mut at_stmt_start = matches!(mode, Mode::Stmt | Mode::Top);
     let mut fn_state = 0u8; // 0 none, 1 saw `fn`, 2 saw name, 3 saw params
     let mut pending_type: Option<usize> = None; // Some(kind) after yapi/enum/union
     let mut pending_name = false; // saw the type name after the keyword
@@ -562,13 +567,35 @@ fn rewrite_seq(
             continue;
         }
 
-        // ---- statement-start `let` insertion: `x: [mut] T ...` ----
-        if mode == Mode::Stmt
+        // ---- statement-start `let`/`static` insertion: `x: [mut] T ...` ----
+        if matches!(mode, Mode::Stmt | Mode::Top)
             && at_stmt_start
             && next.is_some_and(|n| is_punct(n, token::Colon))
         {
             let is_mut = next2.is_some_and(|n| is_ident(n, kw::Mut));
-            out.push(ident_tok(kw::Let, span));
+            // top-level bindings are items: `static`/`static mut`
+            // (const-evaluable initializers only — non-const inits error)
+            if mode == Mode::Top {
+                // CodeTime globals keep their lowercase names
+                out.push(tok(token::Pound, span));
+                out.push(delimited(
+                    DelimSpan::from_single(span),
+                    Delimiter::Bracket,
+                    vec![
+                        ident_tok(Symbol::intern("allow"), span),
+                        delimited(
+                            DelimSpan::from_single(span),
+                            Delimiter::Parenthesis,
+                            vec![ident_tok(
+                                Symbol::intern("non_upper_case_globals"),
+                                span,
+                            )],
+                        ),
+                    ],
+                ));
+            }
+            let decl = if mode == Mode::Top { kw::Static } else { kw::Let };
+            out.push(ident_tok(decl, span));
             if is_mut {
                 out.push(ident_tok(kw::Mut, span));
             }
