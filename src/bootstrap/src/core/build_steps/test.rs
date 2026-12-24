@@ -4204,7 +4204,7 @@ fn distcheck_rustc_dev(builder: &Builder<'_>, dir: &Path) {
     command(&builder.initial_cargo)
         .arg("metadata")
         .arg("--manifest-path")
-        .arg("rustc-dev/lib/rustlib/rustc-src/rust/compiler/rustc/Cargo.toml")
+        .arg("rustc-dev/lib/rustlib/rustc-src/rust/compiler/codetime/Cargo.toml")
         .env("RUSTC_BOOTSTRAP", "1")
         // We might not have a globally available `rustc` binary on CI
         .env("RUSTC", &builder.initial_rustc)

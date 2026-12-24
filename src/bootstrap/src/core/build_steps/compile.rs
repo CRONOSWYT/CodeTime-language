@@ -1231,7 +1231,7 @@ pub fn rustc_cargo(
         .arg("--features")
         .arg(builder.rustc_features(kind, target, crates))
         .arg("--manifest-path")
-        .arg(builder.src.join("compiler/rustc/Cargo.toml"));
+        .arg(builder.src.join("compiler/codetime/Cargo.toml"));
 
     cargo.rustdocflag("-Zcrate-attr=warn(rust_2018_idioms)");
 
