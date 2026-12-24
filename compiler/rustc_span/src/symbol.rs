@@ -355,6 +355,7 @@ symbols! {
         SyncUnsafeCell,
         Target,
         TestType,
+        Texto,
         This,
         TokenStream,
         Transmute,

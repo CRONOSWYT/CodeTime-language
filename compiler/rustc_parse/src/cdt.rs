@@ -43,6 +43,7 @@ use rustc_ast::token::{self, Delimiter, IdentKind, Token, TokenKind};
 use rustc_ast::tokenstream::{DelimSpan, DelimSpacing, Spacing, TokenStream, TokenTree};
 use rustc_literal_escaper::unescape_char;
 use rustc_span::symbol::{kw, Symbol};
+use rustc_span::sym;
 use rustc_span::Span;
 
 // ---------------------------------------------------------------------------
@@ -188,7 +189,7 @@ fn collect_yapis(stream: &TokenStream, map: &mut HashMap<Symbol, Vec<Symbol>>) {
     let tts: Vec<TokenTree> = stream.iter().cloned().collect();
     for (i, tt) in tts.iter().enumerate() {
         if let Some(name) = ident_of(tt)
-            && (name == Symbol::intern("yapi") || name == kw::Struct)
+            && (name == sym::yapi || name == kw::Struct)
             && let Some(fname) = tts.get(i + 1).and_then(ident_of)
             && let Some(body) = tts.get(i + 2).and_then(stream_of)
         {
@@ -410,7 +411,7 @@ fn rewrite_seq(
                         new_inner,
                     ),
                     ident_tok(kw::As, span),
-                    ident_tok(Symbol::intern("usize"), span),
+                    ident_tok(sym::usize, span),
                 ];
             }
             // item bodies at top level: fn bodies, yapi/enum/union bodies,
@@ -440,7 +441,7 @@ fn rewrite_seq(
             if mode == Mode::Stmt
                 && is_punct(&tt, token::Semi)
                 && next.is_some_and(|n| {
-                    is_ident(n, kw::Else) || is_ident(n, Symbol::intern("elif"))
+                    is_ident(n, kw::Else) || is_ident(n, sym::elif)
                 })
                 && out.last().is_some_and(|p| {
                     matches!(p, TokenTree::Delimited(_, _, Delimiter::Brace, _))
@@ -583,11 +584,11 @@ fn rewrite_seq(
                         } else {
                             literal_tok(token::Str, &fixed, lit.suffix.as_ref().map(|s| s.as_str()), span)
                         };
-                        out.push(ident_tok(Symbol::intern("codetime"), span));
+                        out.push(ident_tok(sym::codetime, span));
                         out.push(tok(token::PathSep, span));
-                        out.push(ident_tok(Symbol::intern("Texto"), span));
+                        out.push(ident_tok(sym::Texto, span));
                         out.push(tok(token::PathSep, span));
-                        out.push(ident_tok(Symbol::intern("from"), span));
+                        out.push(ident_tok(sym::from, span));
                         out.push(delimited(
                             DelimSpan::from_single(span),
                             Delimiter::Parenthesis,
@@ -637,11 +638,11 @@ fn rewrite_seq(
         }
 
         // ---- type-body keywords (need caller state) ----
-        if name == Symbol::intern("yapi") || name == kw::Enum || name == kw::Union {
+        if name == sym::yapi || name == kw::Enum || name == kw::Union {
             pending_type = Some(if name == kw::Enum { 1 } else { 0 });
             pending_name = false;
             match name {
-                n if n == Symbol::intern("yapi") => out.push(ident_tok(kw::Struct, span)),
+                n if n == sym::yapi => out.push(ident_tok(kw::Struct, span)),
                 _ => out.push(tt.clone()),
             }
             i += 1;
@@ -687,12 +688,12 @@ fn rewrite_seq(
                     DelimSpan::from_single(span),
                     Delimiter::Bracket,
                     vec![
-                        ident_tok(Symbol::intern("allow"), span),
+                        ident_tok(sym::allow, span),
                         delimited(
                             DelimSpan::from_single(span),
                             Delimiter::Parenthesis,
                             vec![ident_tok(
-                                Symbol::intern("non_upper_case_globals"),
+                                sym::non_upper_case_globals,
                                 span,
                             )],
                         ),
@@ -798,10 +799,10 @@ fn rewrite_seq(
 fn push_type_name(out: &mut Vec<TokenTree>, name: Symbol, span: Span, prev: Option<TokenTree>) {
     let prev_ref = prev.as_ref();
     let after_dot = prev_ref.is_some_and(|p| is_punct(p, token::Dot));
-    if !after_dot && name == Symbol::intern("texto") {
-        out.push(ident_tok(Symbol::intern("codetime"), span));
+    if !after_dot && name == sym::texto {
+        out.push(ident_tok(sym::codetime, span));
         out.push(tok(token::PathSep, span));
-        out.push(ident_tok(Symbol::intern("Texto"), span));
+        out.push(ident_tok(sym::Texto, span));
         return;
     }
     match type_rename(name, prev_ref) {
@@ -815,11 +816,11 @@ fn type_rename(name: Symbol, prev: Option<&TokenTree>) -> Option<&'static str> {
     if after_dot {
         return None;
     }
-    if name == Symbol::intern("int") {
+    if name == sym::int {
         Some("i64")
-    } else if name == Symbol::intern("float") {
+    } else if name == sym::float {
         Some("f64")
-    } else if name == Symbol::intern("char") {
+    } else if name == sym::char {
         Some("u8")
     } else {
         None
@@ -842,16 +843,16 @@ fn dispatch_ident(
     span: Span,
 ) -> Option<usize> {
     match name {
-        n if n == Symbol::intern("dum") => {
+        n if n == sym::dum => {
             out.push(ident_tok(kw::While, span));
             Some(1)
         }
-        n if n == Symbol::intern("elif") => {
+        n if n == sym::elif => {
             out.push(ident_tok(kw::Else, span));
             out.push(ident_tok(kw::If, span));
             Some(1)
         }
-        n if n == Symbol::intern("ubah") => {
+        n if n == sym::ubah => {
             if let Some((trees, used)) = try_ubah(tts, i, yapis) {
                 out.extend(trees);
                 Some(used)
@@ -873,7 +874,7 @@ fn dispatch_ident(
             out.push(tt.clone());
             Some(1)
         }
-        n if allow_builtin && n == Symbol::intern("ptr") => {
+        n if allow_builtin && n == sym::ptr => {
             if let Some(TokenTree::Delimited(_, _, Delimiter::Bracket, inner)) = next {
                 out.push(tok(token::Star, span));
                 out.push(ident_tok(kw::Mut, span));
@@ -884,26 +885,26 @@ fn dispatch_ident(
                 Some(1)
             }
         }
-        n if allow_builtin && n == Symbol::intern("len") => {
+        n if allow_builtin && n == sym::len => {
             if let Some(TokenTree::Delimited(dsp, _, Delimiter::Parenthesis, inner)) = next {
                 let inner_t = rewrite_seq(&inner_vec(inner), yapis, Mode::Expr, false);
                 out.push(delimited(*dsp, Delimiter::Parenthesis, inner_t));
                 out.push(tok(token::Dot, span));
-                out.push(ident_tok(Symbol::intern("len"), span));
+                out.push(ident_tok(sym::len, span));
                 out.push(delimited(
                     DelimSpan::from_single(span),
                     Delimiter::Parenthesis,
                     vec![],
                 ));
                 out.push(ident_tok(kw::As, span));
-                out.push(ident_tok(Symbol::intern("i64"), span));
+                out.push(ident_tok(sym::i64, span));
                 Some(2)
             } else {
                 out.push(tt.clone());
                 Some(1)
             }
         }
-        n if allow_builtin && n == Symbol::intern("presi") => {
+        n if allow_builtin && n == sym::presi => {
             if let Some(TokenTree::Delimited(dsp, _, Delimiter::Parenthesis, inner)) = next {
                 out.extend(presi_desugar(inner, *dsp, yapis));
                 Some(2)
@@ -915,7 +916,7 @@ fn dispatch_ident(
         // ---- asm("...") -> unsafe { core::arch::asm!("...") } ----
         // The template must stay a raw string literal (asm! requires a
         // literal), so the first arg is peeled like `presi`'s format.
-        n if allow_builtin && n == Symbol::intern("asm") => {
+        n if allow_builtin && n == sym::asm => {
             if let Some(TokenTree::Delimited(dsp, _, Delimiter::Parenthesis, inner)) = next {
                 let span = dsp.entire();
                 let inner_t = inner_vec(inner);
@@ -945,11 +946,11 @@ fn dispatch_ident(
                 }
                 // core::arch::asm!( ... )
                 let mut call = vec![
-                    ident_tok(Symbol::intern("core"), span),
+                    ident_tok(sym::core, span),
                     tok(token::PathSep, span),
-                    ident_tok(Symbol::intern("arch"), span),
+                    ident_tok(sym::arch, span),
                     tok(token::PathSep, span),
-                    ident_tok(Symbol::intern("asm"), span),
+                    ident_tok(sym::asm, span),
                     tok(token::Bang, span),
                     delimited(*dsp, Delimiter::Parenthesis, call_inner),
                 ];
@@ -983,7 +984,7 @@ fn dispatch_ident(
                     "self" | "crate" | "super" | "std" | "core" | "alloc" | "codetime"
                 );
                 if !toolchain {
-                    out.push(ident_tok(Symbol::intern("codetime"), span));
+                    out.push(ident_tok(sym::codetime, span));
                     out.push(tok(token::PathSep, span));
                 }
             }
@@ -1002,7 +1003,7 @@ fn presi_desugar(
     dspan: DelimSpan,
     yapis: &HashMap<Symbol, Vec<Symbol>>,
 ) -> Vec<TokenTree> {
-    let println = Symbol::intern("println");
+    let println = sym::println;
     let span = dspan.entire();
     let inner_t = inner_vec(inner);
     let mut out = vec![ident_tok(println, span), tok(token::Bang, span)];
@@ -1159,8 +1160,8 @@ fn try_ubah(
     };
 
     let body_tts = inner_vec(&body_inner);
-    let case_kw = Symbol::intern("case");
-    let defaut_kw = Symbol::intern("defaut");
+    let case_kw = sym::case;
+    let defaut_kw = sym::defaut;
 
     let mut arms: Vec<TokenTree> = Vec::new();
     let mut pats: Vec<Vec<TokenTree>> = Vec::new(); // stacked case patterns
@@ -1283,20 +1284,20 @@ fn emit_arm(
 // ---------------------------------------------------------------------------
 
 fn is_runtime_builtin(name: Symbol) -> bool {
-    name == Symbol::intern("alocar")
-        || name == Symbol::intern("liberar")
-        || name == Symbol::intern("sisc")
-        || name == Symbol::intern("datos")
-        || name == Symbol::intern("cstr")
-        || name == Symbol::intern("pint")
-        || name == Symbol::intern("pptr")
-        || name == Symbol::intern("lee")
+    name == sym::alocar
+        || name == sym::liberar
+        || name == sym::sisc
+        || name == sym::datos
+        || name == sym::cstr
+        || name == sym::pint
+        || name == sym::pptr
+        || name == sym::lee
 }
 
 /// `codetime::<fname>(args)` as a token sequence.
 fn cd_call(span: Span, fname: &str, args: Vec<TokenTree>) -> Vec<TokenTree> {
     let mut out = vec![
-        ident_tok(Symbol::intern("codetime"), span),
+        ident_tok(sym::codetime, span),
         tok(token::PathSep, span),
         ident_tok(Symbol::intern(fname), span),
         delimited(DelimSpan::from_single(span), Delimiter::Parenthesis, args),
@@ -1357,7 +1358,7 @@ fn builtin_desugar(
         .map(|p| rewrite_seq(p, yapis, Mode::Expr, false))
         .collect();
 
-    if name == Symbol::intern("sisc") {
+    if name == sym::sisc {
         // sisc(nr, a1..a6) -> unsafe { codetime::siscK(nr, a1..aK) }
         // rebuild the arg list WITH commas — split_top drops separators
         let arity = args.len().saturating_sub(1).min(6);
@@ -1376,17 +1377,17 @@ fn builtin_desugar(
     let mut arg_iter = args.into_iter();
     let first = arg_iter.next().unwrap_or_default();
 
-    if name == Symbol::intern("alocar") {
+    if name == sym::alocar {
         // alocar(n) -> unsafe { codetime::alocar(n as usize) } : *mut u8
         let call = cd_call(span, "alocar", as_cast(span, first, &["usize"]));
         return unsafe_wrap(span, call);
     }
-    if name == Symbol::intern("liberar") {
+    if name == sym::liberar {
         // liberar(p) -> unsafe { codetime::liberar(p as *mut u8) }
         let call = cd_call(span, "liberar", as_cast(span, first, &["*mut", "u8"]));
         return unsafe_wrap(span, call);
     }
-    if name == Symbol::intern("datos") {
+    if name == sym::datos {
         // datos(t) -> codetime::datos(&(t)) : *const u8
         let inner_args = vec![
             tok(token::And, span),
@@ -1394,7 +1395,7 @@ fn builtin_desugar(
         ];
         return cd_call(span, "datos", inner_args);
     }
-    if name == Symbol::intern("cstr") {
+    if name == sym::cstr {
         // cstr(t) -> unsafe { codetime::cstr(&(t)) } : *mut u8
         let inner_args = vec![
             tok(token::And, span),
@@ -1403,7 +1404,7 @@ fn builtin_desugar(
         let call = cd_call(span, "cstr", inner_args);
         return unsafe_wrap(span, call);
     }
-    if name == Symbol::intern("pint") {
+    if name == sym::pint {
         // pint(p) -> (codetime::pint(p as *const u8)) as i64
         let call = cd_call(span, "pint", as_cast(span, first, &["*const", "u8"]));
         let mut wrapped = vec![delimited(
@@ -1414,11 +1415,11 @@ fn builtin_desugar(
         wrapped.shrink_to_fit();
         return wrapped;
     }
-    if name == Symbol::intern("pptr") {
+    if name == sym::pptr {
         // pptr(n) -> codetime::pptr(n as usize) : *mut u8
         return cd_call(span, "pptr", as_cast(span, first, &["usize"]));
     }
-    if name == Symbol::intern("lee") {
+    if name == sym::lee {
         // lee(buf) -> unsafe { codetime::lee(buf as *mut u8) } : i64
         let call = cd_call(span, "lee", as_cast(span, first, &["*mut", "u8"]));
         return unsafe_wrap(span, call);
