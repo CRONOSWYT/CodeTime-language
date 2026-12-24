@@ -276,3 +276,31 @@ See [running tests] under "Running a subset".
 
 For source comments the policy permits an agent to write, explain why the code
 or decision exists rather than restating what the code does.
+
+---
+
+# CodeTime build notes (project-specific)
+
+This tree is the CodeTime compiler (rustc fork). Useful commands:
+
+## Check a compiler crate without bootstrap
+
+`cargo check`/`test` works outside `./x` if you supply the env vars
+bootstrap normally injects, plus `RUSTC_BOOTSTRAP=1`:
+
+```sh
+env RUSTC_BOOTSTRAP=1 \
+  CFG_RELEASE=0.0.1-nightly CFG_RELEASE_CHANNEL=nightly CFG_VERSION=0.0.1-nightly \
+  CFG_DEFAULT_CODEGEN_BACKEND=llvm CFG_LIBDIR_RELATIVE=lib \
+  CFG_VER_DATE=<git-date> CFG_VER_HASH=<git-sha> \
+  CFG_DEFAULT_LINKER=cc CFG_COMPILER_HOST_TRIPLE=x86_64-unknown-linux-gnu \
+  CFG_DEFAULT_POLONIUS_NEXT=1 CFG_DEFAULT_FRONTEND_JOBS=2 \
+  RUSTC_INSTALL_BINDIR=bin \
+  cargo +nightly test -p rustc_parse cdt
+```
+
+The `.cdt` frontend lives in `compiler/rustc_parse/src/cdt.rs` (token-stream
+rewriter, hooked in `source_file_to_stream` for `.cdt` files). Its unit tests
+run the full lex -> rewrite -> parse pipeline. The runtime crate is
+`library/codetime/` (compiles standalone: `rustc --edition 2024
+--crate-type lib --emit metadata library/codetime/src/lib.rs`).

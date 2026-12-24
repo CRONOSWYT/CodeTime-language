@@ -20,7 +20,7 @@ use rustc_errors::{Diag, FatalError, PResult, pluralize};
 use rustc_session::parse::ParseSess;
 use rustc_span::edit_distance::find_best_match_for_name;
 use rustc_span::source_map::SourceMap;
-use rustc_span::{FileName, SourceFile, Span, Symbol};
+use rustc_span::{FileName, RemapPathScopeComponents, SourceFile, Span, Symbol};
 
 pub const MACRO_ARGUMENTS: Option<&str> = Some("macro arguments");
 
@@ -242,7 +242,10 @@ fn source_file_to_stream<'psess>(
     // CodeTime: `.cdt` files get their token stream rewritten to Rust
     // syntax before parsing.
     if let FileName::Real(path) = &source_file.name
-        && path.extension().is_some_and(|e| e == "cdt")
+        && path
+            .path(RemapPathScopeComponents::DIAGNOSTICS)
+            .extension()
+            .is_some_and(|e| e == "cdt")
     {
         return Ok(cdt::rewrite(stream));
     }

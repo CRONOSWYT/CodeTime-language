@@ -39,8 +39,8 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use rustc_ast::token::{self, IdentKind, Token, TokenKind};
-use rustc_ast::tokenstream::{DelimSpan, DelimSpacing, Delimiter, Spacing, TokenStream, TokenTree};
+use rustc_ast::token::{self, Delimiter, IdentKind, Token, TokenKind};
+use rustc_ast::tokenstream::{DelimSpan, DelimSpacing, Spacing, TokenStream, TokenTree};
 use rustc_literal_escaper::unescape_char;
 use rustc_span::symbol::{kw, Symbol};
 use rustc_span::Span;
@@ -210,13 +210,13 @@ fn collect_yapis(stream: &TokenStream, map: &mut HashMap<Symbol, Vec<Symbol>>) {
     }
 }
 
-/// Package names imported via `use pkg;` in this file. `pkg.fn(...)` call
-/// syntax must become `pkg::fn(...)` — Rust parses `a.b()` as a method
-/// call on a value, not a module path. Collected in a pre-pass and shared
-/// with every `rewrite_seq` recursion via thread-local (avoids threading
-/// a parameter through ~20 call sites).
+// Package names imported via `use pkg;` in this file. `pkg.fn(...)` call
+// syntax must become `pkg::fn(...)` — Rust parses `a.b()` as a method
+// call on a value, not a module path. Collected in a pre-pass and shared
+// with every `rewrite_seq` recursion via thread-local (avoids threading
+// a parameter through ~20 call sites).
 thread_local! {
-    static CDT_PKGS: RefCell<HashSet<Symbol>> = const { RefCell::new(HashSet::new()) };
+    static CDT_PKGS: RefCell<HashSet<Symbol>> = RefCell::new(HashSet::new());
 }
 
 fn is_toolchain_path(name: Symbol) -> bool {
@@ -320,8 +320,22 @@ fn rewrite_seq(
     let mut fn_state = 0u8; // 0 none, 1 saw `fn`, 2 saw name, 3 saw params
     let mut pending_type: Option<usize> = None; // Some(kind) after yapi/enum/union
     let mut pending_name = false; // saw the type name after the keyword
+    let mut pending_item_block = false; // saw `impl`/`trait`/`mod` at top level
+    let mut drop_next_semi = false; // `;` after an item-closing `}` is dropped
 
     while i < tts.len() {
+        // CodeTime closes items with `};` (`fn f() {...};`, `yapi P {...};`)
+        // but Rust rejects `;` after those items — drop it. Any other token
+        // clears the pending drop so real `;`s (e.g. after `static`) survive.
+        if mode == Mode::Top && drop_next_semi {
+            drop_next_semi = false;
+            if is_punct(&tts[i], token::Semi) {
+                i += 1;
+                at_stmt_start = true;
+                continue;
+            }
+        }
+
         let tt = tts[i].clone();
         let span = tt_span(&tt);
         let next = tts.get(i + 1);
@@ -331,6 +345,11 @@ fn rewrite_seq(
         if fn_state == 3 && is_punct(&tt, token::Colon) {
             out.push(tok(token::RArrow, span));
             fn_state = 0;
+            // the fn body brace still follows the return type — mark it
+            // so its trailing `;` is dropped at top level
+            if mode == Mode::Top {
+                pending_item_block = true;
+            }
             i += 1;
             continue;
         }
@@ -353,6 +372,7 @@ fn rewrite_seq(
                 continue;
             }
 
+            let brace_is_fn_body = fn_state == 3 && *delim == Delimiter::Brace;
             if fn_state == 2 && *delim == Delimiter::Parenthesis {
                 fn_state = 3;
             } else if fn_state != 0 {
@@ -393,6 +413,14 @@ fn rewrite_seq(
                     ident_tok(Symbol::intern("usize"), span),
                 ];
             }
+            // item bodies at top level: fn bodies, yapi/enum/union bodies,
+            // impl/trait/mod blocks — their trailing `;` gets dropped
+            drop_next_semi = mode == Mode::Top
+                && *delim == Delimiter::Brace
+                && (brace_is_fn_body
+                    || pending_item_block
+                    || child_mode == Mode::TypeBody);
+            pending_item_block = false;
             out.push(delimited(*dspan, *delim, new_inner));
             at_stmt_start = *delim == Delimiter::Brace;
             i += 1;
@@ -515,7 +543,7 @@ fn rewrite_seq(
                     }
                     // `cond ? a : b` -> `(if (cond) { a } else { b })`
                     token::Question if mode != Mode::TypeBody => {
-                        match try_ternary(out, tts, i, yapis) {
+                        match try_ternary(&mut out, tts, i, yapis) {
                             Some(used) => i += used,
                             None => {
                                 out.push(tt.clone());
@@ -623,6 +651,13 @@ fn rewrite_seq(
         if name == kw::Fn {
             fn_state = 1;
         }
+        // `impl`/`trait`/`mod` blocks at top level are items — their
+        // closing brace also drops a following `;`
+        if mode == Mode::Top
+            && (name == kw::Impl || name == kw::Trait || name == kw::Mod)
+        {
+            pending_item_block = true;
+        }
 
         // ---- enum variant fields: `Var(a: T, b: T)` -> `Var(T, T)` ----
         if mode == Mode::TypeBody
@@ -669,7 +704,7 @@ fn rewrite_seq(
             if is_mut {
                 out.push(ident_tok(kw::Mut, span));
             }
-            let prev_tt = out.last().copied();
+            let prev_tt = out.last().cloned();
             push_type_name(&mut out, name, span, prev_tt);
             out.push(tok(token::Colon, span));
             i += if is_mut { 3 } else { 2 };
@@ -710,7 +745,7 @@ fn rewrite_seq(
         }
 
         // ---- default: type rename or plain ident ----
-        let prev_tt = out.last().copied();
+        let prev_tt = out.last().cloned();
         push_type_name(&mut out, name, span, prev_tt);
         // yapi constructor: Name(args) -> Name { field: value, ... }
         if let Some(fields) = yapis.get(&name)
@@ -743,7 +778,7 @@ fn rewrite_seq(
             }
             // pop the paren-group we are about to skip: we did NOT push it;
             // we pushed only the ident. Append the brace group now.
-            out.push(delimited(DelimSpan::from_single(*dsp), Delimiter::Brace, body));
+            out.push(delimited(*dsp, Delimiter::Brace, body));
             i += 2;
             at_stmt_start = false;
             continue;
@@ -885,7 +920,6 @@ fn dispatch_ident(
                 let span = dsp.entire();
                 let inner_t = inner_vec(inner);
                 let mut call_inner: Vec<TokenTree> = Vec::new();
-                let mut rest = &inner_t[..];
                 if let Some(TokenTree::Token(t, _)) = inner_t.first()
                     && let token::Literal(lit) = t.kind
                     && matches!(lit.kind, token::Str | token::StrRaw(_))
@@ -901,7 +935,7 @@ fn dispatch_ident(
                         lit.suffix.as_ref().map(|s| s.as_str()),
                         span,
                     ));
-                    rest = &inner_t[1..];
+                    let rest = &inner_t[1..];
                     if !rest.is_empty() {
                         call_inner.push(tok(token::Comma, span));
                         call_inner.extend(rewrite_seq(rest, yapis, Mode::Expr, false));
@@ -1325,9 +1359,17 @@ fn builtin_desugar(
 
     if name == Symbol::intern("sisc") {
         // sisc(nr, a1..a6) -> unsafe { codetime::siscK(nr, a1..aK) }
+        // rebuild the arg list WITH commas — split_top drops separators
         let arity = args.len().saturating_sub(1).min(6);
         let fname = format!("sisc{}", arity);
-        let call = cd_call(span, &fname, args.concat());
+        let mut flat: Vec<TokenTree> = Vec::new();
+        for (idx, a) in args.into_iter().enumerate() {
+            if idx > 0 {
+                flat.push(tok(token::Comma, span));
+            }
+            flat.extend(a);
+        }
+        let call = cd_call(span, &fname, flat);
         return unsafe_wrap(span, call);
     }
 
@@ -1510,4 +1552,118 @@ fn try_ternary(
         brace(else_t),
     ]));
     Some(end - q)
+}
+
+// ---------------------------------------------------------------------------
+// tests — end-to-end .cdt -> Rust token rewrite -> parse
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use rustc_ast::ast::Crate;
+    use rustc_ast_pretty::pprust::item_to_string;
+    use rustc_session::parse::ParseSess;
+    use rustc_span::create_default_session_globals_then;
+
+    use crate::lexer::StripTokens;
+    use crate::{new_parser_from_source_str, unwrap_or_emit_fatal};
+
+    /// Parse `.cdt` source end-to-end (lex -> cdt rewrite -> rustc parse)
+    /// and return each top-level item pretty-printed.
+    fn parse_cdt(src: &str) -> Vec<String> {
+        create_default_session_globals_then(|| {
+            let psess = ParseSess::new();
+            let sm = psess.source_map();
+            let name = rustc_span::FileName::Real(
+                sm.path_mapping()
+                    .to_real_filename(sm.working_dir(), PathBuf::from("test.cdt")),
+            );
+            let mut p = unwrap_or_emit_fatal(new_parser_from_source_str(
+                &psess,
+                name,
+                src.to_string(),
+                StripTokens::Nothing,
+            ));
+            let krate: Crate = p.parse_crate_mod().unwrap();
+            p.dcx().abort_if_errors();
+            krate.items.iter().map(|i| item_to_string(i)).collect()
+        })
+    }
+
+    #[test]
+    fn cdt_fn_signature_and_ints() {
+        let items = parse_cdt("fn suma(a: int, b: int): int {\n    return a + b;\n};");
+        assert_eq!(items.len(), 1);
+        assert!(items[0].contains("fn suma"), "{}", items[0]);
+        assert!(items[0].contains("-> i64"), "{}", items[0]);
+    }
+
+    #[test]
+    fn cdt_top_level_binding_is_static() {
+        let items = parse_cdt("x: int = 5;");
+        assert_eq!(items.len(), 1);
+        assert!(items[0].contains("static"), "{}", items[0]);
+        assert!(items[0].contains("i64"), "{}", items[0]);
+    }
+
+    #[test]
+    fn cdt_let_mut_and_postfix_inc() {
+        let items = parse_cdt("fn f(): int {\n    i: mut int = 0;\n    i++;\n    return i;\n};");
+        let s = items.concat();
+        assert!(s.contains("let mut i"), "{s}");
+        assert!(s.contains("i += 1"), "{s}");
+    }
+
+    #[test]
+    fn cdt_texto_concat_and_index() {
+        // must parse: "a" + t -> Texto::from + Texto, t[i] -> usize index
+        let _ = parse_cdt("fn f() {\n    t = \"hola\";\n    u = t + \"!\";\n    b = t[0];\n};");
+    }
+
+    #[test]
+    fn cdt_ternary() {
+        let _ = parse_cdt("fn f(): int {\n    c: bool = true;\n    x = c ? 1 : 2;\n    return x;\n};");
+    }
+
+    #[test]
+    fn cdt_prefix_inc() {
+        let _ = parse_cdt("fn f(): int {\n    i: mut int = 0;\n    j = ++i;\n    return j;\n};");
+    }
+
+    #[test]
+    fn cdt_use_package_and_dot_call() {
+        let items = parse_cdt("use fs;\nfn f() {\n    r = fs.abrir(\"x\", 0);\n};");
+        let s = items.concat();
+        assert!(s.contains("codetime::fs"), "{s}");
+        assert!(s.contains("fs::abrir"), "{s}");
+    }
+
+    #[test]
+    fn cdt_yapi_and_constructor() {
+        let items = parse_cdt("yapi Punto {\n    x: int;\n    y: int;\n};\nfn f() {\n    p = Punto(1, 2);\n};");
+        let s = items.concat();
+        assert!(s.contains("struct Punto"), "{s}");
+    }
+
+    #[test]
+    fn cdt_ubah_match() {
+        let _ = parse_cdt("fn f(x: int): int {\n    ubah (x) {\n        case 1:\n            return 10;\n        case 2:\n        case 3:\n            return 20;\n        defaut:\n            return 0;\n    };\n};");
+    }
+
+    #[test]
+    fn cdt_for_c_style() {
+        let _ = parse_cdt("fn f() {\n    for (i: mut int = 0; i < 3; i++) {\n        presi(\"{i}\");\n    };\n};");
+    }
+
+    #[test]
+    fn cdt_builtins() {
+        let _ = parse_cdt("fn f() {\n    p = alocar(64);\n    unsafe { liberar(p); }\n    n = sisc(0, 0, 0, 0, 0, 0, 0);\n};");
+    }
+
+    #[test]
+    fn cdt_presi_interp() {
+        let _ = parse_cdt("fn f() {\n    nombre = \"luna\";\n    presi(\"hola {nombre}\");\n    presi(1, \"x\", 2.5);\n};");
+    }
 }
