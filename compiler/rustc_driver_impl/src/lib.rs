@@ -922,7 +922,10 @@ pub fn version_at_macro_invocation(
         release = &tmp;
     }
 
-    safe_println!("{binary} {version}");
+    // CodeTime-language reports its own version to users while keeping the
+    // upstream rustc version in `-vV`'s `release:` field so that Cargo's
+    // `rust-version` checks keep working.
+    safe_println!("{binary} 0.0.1 (CodeTime-language; rustc {version})");
 
     if verbose {
         safe_println!("binary: {binary}");
@@ -1286,7 +1289,7 @@ pub fn handle_options(early_dcx: &EarlyDiagCtxt, args: &[String]) -> HandledOpti
     }
 
     if matches.opt_present("version") {
-        version!(early_dcx, "rustc", &matches);
+        version!(early_dcx, "codetime", &matches);
         return HandledOptions::None;
     }
 
