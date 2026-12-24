@@ -37,7 +37,7 @@
 //! static [mut] x: T = e;` — requires const-evaluable initializers.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use rustc_data_structures::fx::{FxHashMap, FxHashSet};
 
 use rustc_ast::token::{self, Delimiter, IdentKind, Token, TokenKind};
 use rustc_ast::tokenstream::{DelimSpan, DelimSpacing, Spacing, TokenStream, TokenTree};
@@ -185,7 +185,7 @@ fn fix_str_escapes(s: &str) -> String {
 // yapi collection: same-file struct defs for constructor rewriting
 // ---------------------------------------------------------------------------
 
-fn collect_yapis(stream: &TokenStream, map: &mut HashMap<Symbol, Vec<Symbol>>) {
+fn collect_yapis(stream: &TokenStream, map: &mut FxHashMap<Symbol, Vec<Symbol>>) {
     let tts: Vec<TokenTree> = stream.iter().cloned().collect();
     for (i, tt) in tts.iter().enumerate() {
         if let Some(name) = ident_of(tt)
@@ -217,7 +217,7 @@ fn collect_yapis(stream: &TokenStream, map: &mut HashMap<Symbol, Vec<Symbol>>) {
 // with every `rewrite_seq` recursion via thread-local (avoids threading
 // a parameter through ~20 call sites).
 thread_local! {
-    static CDT_PKGS: RefCell<HashSet<Symbol>> = RefCell::new(HashSet::new());
+    static CDT_PKGS: RefCell<FxHashSet<Symbol>> = RefCell::new(FxHashSet::default());
 }
 
 fn is_toolchain_path(name: Symbol) -> bool {
@@ -227,7 +227,7 @@ fn is_toolchain_path(name: Symbol) -> bool {
     )
 }
 
-fn collect_uses(stream: &TokenStream, set: &mut HashSet<Symbol>) {
+fn collect_uses(stream: &TokenStream, set: &mut FxHashSet<Symbol>) {
     let tts: Vec<TokenTree> = stream.iter().cloned().collect();
     for (i, tt) in tts.iter().enumerate() {
         if ident_of(tt) != Some(kw::Use) {
@@ -281,10 +281,10 @@ fn pkg_member_access(name: Symbol, next: Option<&TokenTree>, next2: Option<&Toke
 // entry point
 // ---------------------------------------------------------------------------
 
-pub fn rewrite(stream: TokenStream) -> TokenStream {
-    let mut yapis = HashMap::new();
+pub(crate) fn rewrite(stream: TokenStream) -> TokenStream {
+    let mut yapis = FxHashMap::default();
     collect_yapis(&stream, &mut yapis);
-    let mut pkgs = HashSet::new();
+    let mut pkgs = FxHashSet::default();
     collect_uses(&stream, &mut pkgs);
     let tts: Vec<TokenTree> = stream.iter().cloned().collect();
     CDT_PKGS.with(|cell| *cell.borrow_mut() = pkgs);
@@ -311,7 +311,7 @@ enum Mode {
 
 fn rewrite_seq(
     tts: &[TokenTree],
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
     mode: Mode,
     suppress_suffix: bool,
 ) -> Vec<TokenTree> {
@@ -837,7 +837,7 @@ fn dispatch_ident(
     tts: &[TokenTree],
     i: usize,
     out: &mut Vec<TokenTree>,
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
     _mode: Mode,
     allow_builtin: bool,
     span: Span,
@@ -1001,7 +1001,7 @@ fn dispatch_ident(
 fn presi_desugar(
     inner: &TokenStream,
     dspan: DelimSpan,
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
 ) -> Vec<TokenTree> {
     let println = sym::println;
     let span = dspan.entire();
@@ -1072,7 +1072,7 @@ fn presi_desugar(
 fn try_for(
     tts: &[TokenTree],
     i: usize,
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
 ) -> Option<(Vec<TokenTree>, usize)> {
     let for_span = tt_span(&tts[i]);
     let (paren_dspan, paren_inner) = match tts.get(i + 1)? {
@@ -1147,7 +1147,7 @@ fn try_for(
 fn try_ubah(
     tts: &[TokenTree],
     i: usize,
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
 ) -> Option<(Vec<TokenTree>, usize)> {
     let ubah_span = tt_span(&tts[i]);
     let (scrut_dspan, scrut_inner) = match tts.get(i + 1)? {
@@ -1260,7 +1260,7 @@ fn emit_arm(
     pats: &[Vec<TokenTree>],
     body: &[TokenTree],
     out: &mut Vec<TokenTree>,
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
     span: Span,
 ) {
     for (idx, pat) in pats.iter().enumerate() {
@@ -1348,7 +1348,7 @@ fn builtin_desugar(
     name: Symbol,
     inner: &TokenStream,
     dspan: DelimSpan,
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
 ) -> Vec<TokenTree> {
     let span = dspan.entire();
     let inner_t = inner_vec(inner);
@@ -1476,7 +1476,7 @@ fn try_ternary(
     out: &mut Vec<TokenTree>,
     tts: &[TokenTree],
     q: usize,
-    yapis: &HashMap<Symbol, Vec<Symbol>>,
+    yapis: &FxHashMap<Symbol, Vec<Symbol>>,
 ) -> Option<usize> {
     // 1. condition start: scan `out` backwards to the nearest boundary.
     let mut start = out.len();
